@@ -9,6 +9,7 @@ import com.example.automation.AutomationFlowState
 import com.example.automation.BrowserProfileCatalog
 import com.example.automation.DeviceProfileCatalog
 import com.example.automation.MailProxyPool
+import com.example.automation.PageStateSignal
 import com.example.automation.TabThreadPool
 import com.example.automation.TempMailClient
 import com.example.automation.ViewportConfig
@@ -1654,5 +1655,215 @@ class AutomationReliabilityRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `waitlist redirect readiness and stuck waterfall loop escape trigger cleanly`() {
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.isImmediateWaitlistRedirectReady(
+                url = "https://muse.ai/access",
+                lowerBody = "join the waitlist for muse muse isn't available in your country or region yet join waitlist"
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.isImmediateWaitlistRedirectReady(
+                url = "https://auth.meta.com/?waterfall_id=123",
+                lowerBody = "redirecting..."
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.isImmediateWaitlistRedirectReady(
+                url = "about:blank",
+                lowerBody = "join waitlist"
+            )
+        )
+
+        assertFalse(com.example.automation.WebViewAutomationEngine.shouldEscapeStuckWaterfallLoop(0))
+        assertFalse(com.example.automation.WebViewAutomationEngine.shouldEscapeStuckWaterfallLoop(1))
+        assertTrue(com.example.automation.WebViewAutomationEngine.shouldEscapeStuckWaterfallLoop(2))
+        assertTrue(com.example.automation.WebViewAutomationEngine.shouldEscapeStuckWaterfallLoop(3))
+    }
+
+    @Test
+    fun `captcha navigation lock blocks back and stray redirects until captcha is solved`() {
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldActivateCaptchaNavigationLock(
+                step = com.example.model.AutomationStep.MANUAL_CAPTCHA,
+                isCaptchaActive = false,
+                isConfirmHumanVisible = false,
+                isExtensionChallengeVisible = false
+            )
+        )
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldActivateCaptchaNavigationLock(
+                step = com.example.model.AutomationStep.MUSE_OTP_REDIRECT,
+                isCaptchaActive = true,
+                isConfirmHumanVisible = false,
+                isExtensionChallengeVisible = false
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldActivateCaptchaNavigationLock(
+                step = com.example.model.AutomationStep.JOIN_WAITLIST_CHECK,
+                isCaptchaActive = false,
+                isConfirmHumanVisible = false,
+                isExtensionChallengeVisible = false
+            )
+        )
+
+        val lockedUrl = "https://auth.meta.com/checkpoint/?id=999"
+        // Stray redirects to meta.ai, muse.ai, about:blank, or waterfall must be BLOCKED while locked
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://www.meta.ai/",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://muse.ai/access",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://auth.meta.com/?waterfall_id=abc",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "about:blank",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+
+        // Captcha provider infra frames must remain ALLOWED while locked
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://www.google.com/recaptcha/enterprise/bframe?k=123",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://challenges.cloudflare.com/cdn-cgi/challenge-platform",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+
+        // Once captchaSolved = true or lockActive = false, forward navigation is unlocked
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = true,
+                targetUrl = "https://muse.ai/access",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = true
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldBlockNavigationUnderCaptchaLock(
+                lockActive = false,
+                targetUrl = "https://www.meta.ai/",
+                lockedPageUrl = lockedUrl,
+                captchaSolved = false
+            )
+        )
+    }
+
+    @Test
+    fun `fast tab pool profile preserves ram ordering and strict 4 tab thread names`() = runBlocking {
+        val low = TabThreadPool.classifyRamProfile(3_000L * 1024L * 1024L)
+        val mid = TabThreadPool.classifyRamProfile(6_000L * 1024L * 1024L)
+        val high = TabThreadPool.classifyRamProfile(10_000L * 1024L * 1024L)
+
+        val quadHigh = TabThreadPool.computeDynamicDelay(100L, high, activeTabCount = 4, lastNavMs = 500L)
+        val quadLow = TabThreadPool.computeDynamicDelay(100L, low, activeTabCount = 4, lastNavMs = 4_500L)
+        assertTrue("High RAM 4-tab delay should stay crisp (<=110ms), got $quadHigh", quadHigh <= 110L)
+        assertTrue("Quad low RAM delay must stay bounded (<=150ms), got $quadLow", quadLow <= 150L)
+        assertTrue("Low RAM multiplier > Mid RAM > High RAM", low.delayMultiplier > mid.delayMultiplier && mid.delayMultiplier > high.delayMultiplier)
+
+        val pool = TabThreadPool(4)
+        try {
+            val threadNames = (0 until 4).map { idx ->
+                kotlinx.coroutines.withContext(pool.dispatcherForTab(idx)) {
+                    Thread.currentThread().name
+                }
+            }
+            assertEquals(4, threadNames.toSet().size)
+            threadNames.forEachIndexed { idx, name ->
+                assertTrue("Expected AutoTask-TabPool-${idx + 1}, got $name", name.contains("AutoTask-TabPool-${idx + 1}"))
+            }
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    @Test
+    fun `state detector classifies confirmation captcha waitlist loading and black screen signals`() {
+        val confirmFlow = WebViewStateDetector.classifyAutomationFlowState(
+            url = "https://accountscenter.meta.com/password_and_security/two_factor",
+            lowerBody = "your two-factor authentication has been set up done",
+            hasOtpInput = false
+        )
+        assertEquals(AutomationFlowState.ACCOUNTS_CENTER_CONFIRMATION, confirmFlow)
+        assertEquals(
+            PageStateSignal.CONFIRMATION_PAGE,
+            WebViewStateDetector.classifyPageStateSignal(WebViewHealthState.Ready, confirmFlow, isConfirmationPage = true)
+        )
+
+        val mailDeletedFlow = WebViewStateDetector.classifyAutomationFlowState(
+            url = "https://accountscenter.meta.com/youraccount/contact_points/",
+            lowerBody = "email address deleted close",
+            hasOtpInput = false
+        )
+        assertEquals(AutomationFlowState.ACCOUNTS_CENTER_CONFIRMATION, mailDeletedFlow)
+
+        val captchaFlow = WebViewStateDetector.classifyAutomationFlowState(
+            url = "https://auth.meta.com/checkpoint/",
+            lowerBody = "confirm that you're human select all images with buses",
+            hasCaptchaChallenge = true
+        )
+        assertEquals(
+            PageStateSignal.CAPTCHA_ACTIVE,
+            WebViewStateDetector.classifyPageStateSignal(WebViewHealthState.Ready, captchaFlow)
+        )
+
+        val waitlistFlow = WebViewStateDetector.classifyAutomationFlowState(
+            url = "https://muse.ai/access",
+            lowerBody = "join the waitlist for muse join waitlist"
+        )
+        assertEquals(
+            PageStateSignal.WAITLIST_READY,
+            WebViewStateDetector.classifyPageStateSignal(WebViewHealthState.Ready, waitlistFlow)
+        )
+
+        assertEquals(
+            PageStateSignal.LOADING,
+            WebViewStateDetector.classifyPageStateSignal(
+                WebViewHealthState.Loading("Hydrating", 40),
+                AutomationFlowState.UNKNOWN
+            )
+        )
+        assertEquals(
+            PageStateSignal.BLACK_SCREEN,
+            WebViewStateDetector.classifyPageStateSignal(
+                WebViewHealthState.BlackScreen("Blank", "https://muse.ai/"),
+                AutomationFlowState.UNKNOWN
+            )
+        )
+    }
 }
+
 

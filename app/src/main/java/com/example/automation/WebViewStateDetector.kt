@@ -37,7 +37,19 @@ enum class AutomationFlowState {
     ACCOUNTS_CENTER_LOGIN_SECURITY,
     ACCOUNTS_CENTER_CONTACT,
     ACCOUNTS_CENTER_2FA,
+    ACCOUNTS_CENTER_CONFIRMATION,
     META_LOGGED_IN
+}
+
+enum class PageStateSignal {
+    LOADING,
+    CAPTCHA_ACTIVE,
+    CONFIRMATION_PAGE,
+    WAITLIST_READY,
+    BLACK_SCREEN,
+    NETWORK_ERROR,
+    TIMED_OUT,
+    READY
 }
 
 sealed class RecoveryAction {
@@ -356,6 +368,18 @@ class WebViewStateDetector(
                 var confirmButtonEnabled = !!(confirmBtn && !confirmBtn.disabled && !confirmBtn.hasAttribute('disabled') && confirmBtn.getAttribute('aria-disabled') !== 'true');
                 var isShimmerLoading = !!(document.querySelector('[class*="shimmer" i], [class*="skeleton" i], [data-visualcompletion="loading-state"]')) ||
                   (lowerBody.includes('general') && lowerBody.includes('password, security, personal details') && !lowerBody.includes('meta account'));
+                var isCaptchaActive = deepCheckpointEls.length > 0 || hasHumanCheck;
+                var isConfirmationPage = lowerBody.includes('your two-factor authentication has been set up') ||
+                  lowerBody.includes('two-factor authentication is now on') ||
+                  lowerBody.includes('two-factor authentication is on') ||
+                  lowerBody.includes('the authentication app security method is on') ||
+                  lowerBody.includes('email address deleted') ||
+                  lowerBody.includes('your email address has been deleted') ||
+                  lowerBody.includes("you've added your number") ||
+                  lowerBody.includes('you added your mobile number') ||
+                  lowerBody.includes('phone number added') ||
+                  lowerBody.includes("you're all set") ||
+                  lowerBody.includes('thanks for submitting');
                 var isPageTransitioning = activeSpinner || hasLoadingPhrase || isShimmerLoading || rs === 'loading';
                 return JSON.stringify({
                   url: href,
@@ -371,6 +395,8 @@ class WebViewStateDetector(
                   rootHeight: rootHeight,
                   isJoinWaitlist: isJoinWaitlist,
                   isMuseHost: isMuseHost,
+                  isCaptchaActive: isCaptchaActive,
+                  isConfirmationPage: isConfirmationPage,
                   hasOtpInput: hasOtpInput,
                   hasActionButton: !!confirmBtn,
                   confirmButtonEnabled: confirmButtonEnabled,
@@ -462,7 +488,8 @@ class WebViewStateDetector(
             val spinner = json.optBoolean("spinner", false)
             val domCheckpoint = json.optBoolean("hasCheckpointInteractive", false) ||
                 json.optBoolean("hasHumanCheck", false) ||
-                json.optBoolean("hasSelfiePrompt", false)
+                json.optBoolean("hasSelfiePrompt", false) ||
+                json.optBoolean("isCaptchaActive", false)
             val interactiveCount = json.optInt("interactiveCount", 0)
             val mediaCount = json.optInt("mediaCount", 0)
             val rootHeight = json.optInt("rootHeight", 0)
@@ -704,6 +731,17 @@ class WebViewStateDetector(
             }
 
             if (u.contains("accountscenter.meta.com")) {
+                val isAcConfirmation = norm.contains("your two-factor authentication has been set up") ||
+                    norm.contains("two-factor authentication is now on") ||
+                    norm.contains("the authentication app security method is on") ||
+                    norm.contains("email address deleted") ||
+                    norm.contains("your email address has been deleted") ||
+                    norm.contains("you've added your number") ||
+                    norm.contains("you added your mobile number") ||
+                    norm.contains("phone number added")
+                if (isAcConfirmation) {
+                    return AutomationFlowState.ACCOUNTS_CENTER_CONFIRMATION
+                }
                 if (u.contains("two_factor") ||
                     (norm.contains("two-factor authentication") &&
                         (norm.contains("authentication app") ||
@@ -817,6 +855,24 @@ class WebViewStateDetector(
                 }
             }.getOrNull() ?: return false
             return json.optBoolean("confirmButtonEnabled", false)
+        }
+
+        fun classifyPageStateSignal(
+            healthState: WebViewHealthState,
+            flowState: AutomationFlowState,
+            isConfirmationPage: Boolean = false
+        ): PageStateSignal = when {
+            healthState is WebViewHealthState.TimedOut -> PageStateSignal.TIMED_OUT
+            healthState is WebViewHealthState.NetworkError || flowState == AutomationFlowState.NETWORK_OR_BLANK ->
+                PageStateSignal.NETWORK_ERROR
+            flowState == AutomationFlowState.HUMAN_VERIFICATION_CAPTCHA ||
+                flowState == AutomationFlowState.VERIFICATION_SELFIE -> PageStateSignal.CAPTCHA_ACTIVE
+            flowState == AutomationFlowState.JOIN_WAITLIST -> PageStateSignal.WAITLIST_READY
+            isConfirmationPage || flowState == AutomationFlowState.ACCOUNTS_CENTER_CONFIRMATION ->
+                PageStateSignal.CONFIRMATION_PAGE
+            healthState is WebViewHealthState.BlackScreen -> PageStateSignal.BLACK_SCREEN
+            healthState is WebViewHealthState.Loading -> PageStateSignal.LOADING
+            else -> PageStateSignal.READY
         }
     }
 }

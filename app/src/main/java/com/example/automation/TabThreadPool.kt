@@ -128,29 +128,29 @@ class TabThreadPool(
                 totalRamBytes in 3_800_000_001L..6_500_000_000L -> RamTier.MID_RAM
                 else -> RamTier.HIGH_RAM
             }
-            val pressureBonus = if (isLowMemoryPressure) 0.14 else 0.0
+            val pressureBonus = if (isLowMemoryPressure) 0.08 else 0.0
             return when (tier) {
                 RamTier.LOW_RAM -> DeviceRamProfile(
                     tier = tier,
                     totalRamBytes = totalRamBytes,
                     availableRamBytes = availableRamBytes,
                     isLowMemoryPressure = isLowMemoryPressure,
-                    staggerLaunchMs = 260L,
-                    pollIntervalMs = 2_600L,
-                    shimmerWaitMs = 2_200L,
-                    clickVerifyWaitMs = 620L,
-                    delayMultiplier = (1.35 + pressureBonus).coerceAtMost(1.65)
+                    staggerLaunchMs = 240L,
+                    pollIntervalMs = 2_400L,
+                    shimmerWaitMs = 1_500L,
+                    clickVerifyWaitMs = 380L,
+                    delayMultiplier = (1.02 + pressureBonus).coerceAtMost(1.22)
                 )
                 RamTier.MID_RAM -> DeviceRamProfile(
                     tier = tier,
                     totalRamBytes = totalRamBytes,
                     availableRamBytes = availableRamBytes,
                     isLowMemoryPressure = isLowMemoryPressure,
-                    staggerLaunchMs = 200L,
+                    staggerLaunchMs = 195L,
                     pollIntervalMs = 2_200L,
-                    shimmerWaitMs = 1_650L,
-                    clickVerifyWaitMs = 480L,
-                    delayMultiplier = (1.12 + pressureBonus).coerceAtMost(1.45)
+                    shimmerWaitMs = 1_100L,
+                    clickVerifyWaitMs = 260L,
+                    delayMultiplier = (0.84 + pressureBonus).coerceAtMost(1.04)
                 )
                 RamTier.HIGH_RAM -> DeviceRamProfile(
                     tier = tier,
@@ -159,9 +159,9 @@ class TabThreadPool(
                     isLowMemoryPressure = isLowMemoryPressure,
                     staggerLaunchMs = STAGGERED_TAB_LAUNCH_DELAY_MS,
                     pollIntervalMs = 2_200L,
-                    shimmerWaitMs = 1_300L,
-                    clickVerifyWaitMs = 360L,
-                    delayMultiplier = (1.0 + pressureBonus).coerceAtMost(1.30)
+                    shimmerWaitMs = 820L,
+                    clickVerifyWaitMs = 180L,
+                    delayMultiplier = (0.70 + pressureBonus).coerceAtMost(0.92)
                 )
             }
         }
@@ -193,17 +193,17 @@ class TabThreadPool(
             val cleanBase = baseMs.coerceAtLeast(0L)
             if (cleanBase == 0L) return 0L
             val concurrencyMult = when {
-                activeTabCount >= 4 -> 1.18
-                activeTabCount == 3 -> 1.10
-                activeTabCount == 2 -> 1.04
+                activeTabCount >= 4 -> 1.10
+                activeTabCount == 3 -> 1.06
+                activeTabCount == 2 -> 1.03
                 else -> 1.0
             }
             val netMult = when {
-                lastNavMs >= 6_000L -> 1.28
-                lastNavMs >= 3_000L -> 1.14
+                lastNavMs >= 6_000L -> 1.16
+                lastNavMs >= 3_000L -> 1.08
                 else -> 1.0
             }
-            val totalMult = (ramProfile.delayMultiplier * concurrencyMult * netMult).coerceAtMost(2.1)
+            val totalMult = (ramProfile.delayMultiplier * concurrencyMult * netMult).coerceAtMost(1.42)
             return (cleanBase * totalMult).roundToLong()
         }
     }

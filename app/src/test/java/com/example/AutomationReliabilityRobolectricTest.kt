@@ -1022,7 +1022,7 @@ class AutomationReliabilityRobolectricTest {
     }
 
     @Test
-    fun `waitlist 1s hop URLs, Rs ojantha connect device name, and contact points state match specification`() {
+    fun `waitlist 1s hop URLs, ojantha connect device name, and contact points state match specification`() {
         assertEquals(
             "https://accountscenter.meta.com/",
             com.example.automation.WebViewAutomationEngine.ACCOUNTS_CENTER_HOME_URL
@@ -1040,7 +1040,7 @@ class AutomationReliabilityRobolectricTest {
             com.example.automation.WebViewAutomationEngine.ACCOUNTS_CENTER_CONTACT_POINTS_URL
         )
         assertEquals(
-            "Rs ojantha",
+            "ojantha",
             com.example.automation.WebViewAutomationEngine.CONNECT_DEVICE_NAME
         )
         assertEquals(
@@ -1528,6 +1528,50 @@ class AutomationReliabilityRobolectricTest {
         val recapScript = extManager.buildRecaptchaDocumentStartScript()
         assertTrue(recapScript.contains("reportRecaptchaState"))
         assertTrue(recapScript.contains("anchor_checked"))
+        assertTrue(recapScript.contains("anchor_expired"))
+        assertTrue(recapScript.contains("bframe_visible"))
+        assertTrue(recapScript.contains("recaptcha-checkbox-checkmark"))
+
+        // Slow solve: expiry clears solved state cleanly without blocking subsequent solve
+        extManager.reportRecaptchaFrameState(1, "anchor_checked", true)
+        assertTrue(extManager.isTabRecaptchaSolved(1))
+        extManager.reportRecaptchaFrameState(1, "anchor_expired", true)
+        assertFalse(extManager.isTabRecaptchaSolved(1))
+    }
+
+    @Test
+    fun `muse meta signup card and strict waitlist gate prevent premature accounts center jump`() {
+        // Screenshot 4: "Sign up with your Meta Account" + "Sign up" + "Use another account" + "Learn more" on muse.ai
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.isMuseMetaSignUpCardSnapshot(
+                url = "https://muse.ai/",
+                lowerBody = "muse sign up with your meta account 1 profile will have access to muse meta account sign up use another account learn more",
+                visibleButtonTexts = listOf("Sign up", "Use another account", "Learn more")
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.isMuseMetaSignUpCardSnapshot(
+                url = "https://muse.ai/access",
+                lowerBody = "join the waitlist for muse join waitlist",
+                visibleButtonTexts = listOf("Join waitlist")
+            )
+        )
+
+        // Strict waitlist gate: JOIN_WAITLIST_CHECK must stay in Muse/earlier set, NOT post-waitlist AC steps
+        assertFalse(
+            com.example.model.AutomationStep.JOIN_WAITLIST_CHECK in
+                com.example.automation.WebViewAutomationEngine.POST_WAITLIST_ACCOUNTS_CENTER_STEPS
+        )
+        assertEquals(
+            "https://muse.ai/access",
+            com.example.automation.WebViewAutomationEngine.resolveBlockedWaterfallRedirectTarget(
+                currentCycleWaitlistHandled = false,
+                step = com.example.model.AutomationStep.JOIN_WAITLIST_CHECK,
+                hasCompletedMuseOtpInCycle = true,
+                currentCycleInMuseOrLater = true,
+                bounceHits = 3
+            )
+        )
     }
 }
 

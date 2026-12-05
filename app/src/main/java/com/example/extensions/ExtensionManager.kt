@@ -499,7 +499,7 @@ class ExtensionManager private constructor(context: Context) {
                     )
                 }
             }
-            "anchor_unchecked" -> updateRecaptchaTabState(tabIndex) { cur ->
+            "anchor_unchecked", "anchor_expired" -> updateRecaptchaTabState(tabIndex) { cur ->
                 cur.copy(
                     anchorChecked = false,
                     widgetVisible = active,
@@ -1240,48 +1240,113 @@ class ExtensionManager private constructor(context: Context) {
 
         private val RECAPTCHA_ANCHOR_OBSERVER_JS = """
             try {
-              var __recapObsSym = typeof Symbol === 'function' ? Symbol.for('__at_recap_state_obs_v1') : null;
+              var __recapObsSym = typeof Symbol === 'function' ? Symbol.for('__at_recap_state_obs_v2') : null;
               var __recapHref = '';
               try { __recapHref = String(window.location.href || '').toLowerCase(); } catch(_) {}
-              var __isRecapAnchor = (__recapHref.indexOf('google.com/recaptcha') >= 0 || __recapHref.indexOf('recaptcha.net/recaptcha') >= 0) && __recapHref.indexOf('/anchor') >= 0;
-              if (__isRecapAnchor && !(__recapObsSym ? window[__recapObsSym] : false)) {
+              var __isRecapHost = __recapHref.indexOf('google.com/recaptcha') >= 0 ||
+                __recapHref.indexOf('recaptcha.net/recaptcha') >= 0 ||
+                __recapHref.indexOf('gstatic.com/recaptcha') >= 0;
+              var __isRecapAnchor = __isRecapHost && __recapHref.indexOf('/anchor') >= 0;
+              var __isRecapBframe = __isRecapHost && __recapHref.indexOf('/bframe') >= 0;
+              if ((__isRecapAnchor || __isRecapBframe) && !(__recapObsSym ? window[__recapObsSym] : false)) {
                 if (__recapObsSym) {
                   try { Object.defineProperty(window, __recapObsSym, { value: true, configurable: true }); } catch(_) {}
                 }
-                var __lastReportedAnchor = null;
-                var __syncAnchorState = function() {
-                  try {
-                    if (!window.__AT_EXT_BRIDGE__ || typeof window.__AT_EXT_BRIDGE__.reportRecaptchaState !== 'function') return;
-                    var anchor = document.querySelector('#recaptcha-anchor, .recaptcha-checkbox, [role="checkbox"]');
-                    if (!anchor) return;
-                    var cls = String(anchor.className || '');
-                    var checked = (anchor.getAttribute && anchor.getAttribute('aria-checked') === 'true') ||
-                      (cls.indexOf('recaptcha-checkbox-checked') >= 0 && cls.indexOf('recaptcha-checkbox-expired') < 0);
-                    if (checked !== __lastReportedAnchor) {
-                      __lastReportedAnchor = checked;
-                      window.__AT_EXT_BRIDGE__.reportRecaptchaState('anchor_checked', !!checked);
-                    }
-                  } catch(_) {}
-                };
-                if (typeof MutationObserver === 'function') {
-                  var __startAnchorObserver = function() {
-                    __syncAnchorState();
-                    var rootNode = document.body || document.documentElement;
-                    if (rootNode) {
-                      new MutationObserver(__syncAnchorState).observe(rootNode, {
-                        subtree: true,
-                        attributes: true,
-                        attributeFilter: ['aria-checked', 'class']
-                      });
-                    }
+                if (__isRecapAnchor) {
+                  var __lastReportedAnchor = null;
+                  var __lastHeartbeatAt = 0;
+                  var __syncAnchorState = function() {
+                    try {
+                      if (!window.__AT_EXT_BRIDGE__ || typeof window.__AT_EXT_BRIDGE__.reportRecaptchaState !== 'function') return;
+                      var anchor = document.querySelector('#recaptcha-anchor, .recaptcha-checkbox, [role="checkbox"]');
+                      if (!anchor) return;
+                      var cls = String(anchor.className || '');
+                      var expired = cls.indexOf('recaptcha-checkbox-expired') >= 0;
+                      var ariaChecked = anchor.getAttribute ? anchor.getAttribute('aria-checked') : '';
+                      var cm = document.querySelector('.recaptcha-checkbox-checkmark');
+                      var cmVis = false;
+                      if (cm) {
+                        try {
+                          var cmSt = window.getComputedStyle(cm);
+                          var cmR = cm.getBoundingClientRect();
+                          cmVis = !!cmSt && cmSt.display !== 'none' && cmSt.visibility !== 'hidden' &&
+                            parseFloat(cmSt.opacity || '1') > 0.2 && cmR && cmR.width > 4 && cmR.height > 4 &&
+                            ariaChecked !== 'false';
+                        } catch(_) {}
+                      }
+                      var checked = !expired && (
+                        ariaChecked === 'true' ||
+                        cls.indexOf('recaptcha-checkbox-checked') >= 0 ||
+                        cmVis
+                      );
+                      var now = Date.now();
+                      if (checked !== __lastReportedAnchor || (checked && now - __lastHeartbeatAt >= 900)) {
+                        __lastReportedAnchor = checked;
+                        if (checked) __lastHeartbeatAt = now;
+                        window.__AT_EXT_BRIDGE__.reportRecaptchaState('anchor_checked', !!checked);
+                      } else if (expired && __lastReportedAnchor !== false) {
+                        __lastReportedAnchor = false;
+                        window.__AT_EXT_BRIDGE__.reportRecaptchaState('anchor_expired', false);
+                      }
+                    } catch(_) {}
                   };
-                  if (document.readyState === 'loading') {
-                    document.addEventListener('DOMContentLoaded', __startAnchorObserver, { once: true });
-                  } else {
-                    __startAnchorObserver();
+                  if (typeof MutationObserver === 'function') {
+                    var __startAnchorObserver = function() {
+                      __syncAnchorState();
+                      var rootNode = document.body || document.documentElement;
+                      if (rootNode) {
+                        new MutationObserver(__syncAnchorState).observe(rootNode, {
+                          subtree: true,
+                          attributes: true,
+                          attributeFilter: ['aria-checked', 'class', 'style']
+                        });
+                      }
+                    };
+                    if (document.readyState === 'loading') {
+                      document.addEventListener('DOMContentLoaded', __startAnchorObserver, { once: true });
+                    } else {
+                      __startAnchorObserver();
+                    }
                   }
+                  setInterval(__syncAnchorState, 400);
+                } else if (__isRecapBframe) {
+                  var __lastReportedBframe = null;
+                  var __lastBframeHeartbeatAt = 0;
+                  var __syncBframeState = function() {
+                    try {
+                      if (!window.__AT_EXT_BRIDGE__ || typeof window.__AT_EXT_BRIDGE__.reportRecaptchaState !== 'function') return;
+                      var hasChallenge = !!document.querySelector('#rc-imageselect, .rc-imageselect-instructions, .rc-audiochallenge-instructions, .rc-doscaptcha-body');
+                      var w = window.innerWidth || 0;
+                      var h = window.innerHeight || 0;
+                      var vis = hasChallenge && w >= 140 && h >= 150;
+                      var nowBf = Date.now();
+                      if (vis !== __lastReportedBframe || (vis && nowBf - __lastBframeHeartbeatAt >= 2500)) {
+                        __lastReportedBframe = vis;
+                        if (vis) __lastBframeHeartbeatAt = nowBf;
+                        window.__AT_EXT_BRIDGE__.reportRecaptchaState('bframe_visible', !!vis);
+                      }
+                    } catch(_) {}
+                  };
+                  if (typeof MutationObserver === 'function') {
+                    var __startBframeObserver = function() {
+                      __syncBframeState();
+                      var rootNode = document.body || document.documentElement;
+                      if (rootNode) {
+                        new MutationObserver(__syncBframeState).observe(rootNode, {
+                          childList: true,
+                          subtree: true,
+                          attributes: true
+                        });
+                      }
+                    };
+                    if (document.readyState === 'loading') {
+                      document.addEventListener('DOMContentLoaded', __startBframeObserver, { once: true });
+                    } else {
+                      __startBframeObserver();
+                    }
+                  }
+                  setInterval(__syncBframeState, 450);
                 }
-                setInterval(__syncAnchorState, 450);
               }
             } catch(_) {}
         """.trimIndent()

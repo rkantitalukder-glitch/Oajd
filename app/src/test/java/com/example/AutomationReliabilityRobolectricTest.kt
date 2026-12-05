@@ -1591,5 +1591,37 @@ class AutomationReliabilityRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `stuck auth Redirecting refreshes current tab at 1_8s before fallback navigation`() {
+        assertEquals(
+            com.example.automation.WebViewAutomationEngine.Companion.StuckRedirectAction.WAIT,
+            com.example.automation.WebViewAutomationEngine.resolveStuckRedirectAction(
+                elapsedMs = 1_200L,
+                reloadsAttempted = 0
+            )
+        )
+        assertEquals(
+            com.example.automation.WebViewAutomationEngine.Companion.StuckRedirectAction.RELOAD,
+            com.example.automation.WebViewAutomationEngine.resolveStuckRedirectAction(
+                elapsedMs = 1_800L,
+                reloadsAttempted = 0
+            )
+        )
+        assertEquals(
+            com.example.automation.WebViewAutomationEngine.Companion.StuckRedirectAction.RELOAD,
+            com.example.automation.WebViewAutomationEngine.resolveStuckRedirectAction(
+                elapsedMs = 1_800L,
+                reloadsAttempted = 1
+            )
+        )
+        assertEquals(
+            com.example.automation.WebViewAutomationEngine.Companion.StuckRedirectAction.FALLBACK_NAVIGATE,
+            com.example.automation.WebViewAutomationEngine.resolveStuckRedirectAction(
+                elapsedMs = 1_800L,
+                reloadsAttempted = 2
+            )
+        )
+    }
 }
 

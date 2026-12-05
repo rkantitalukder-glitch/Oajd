@@ -16,16 +16,11 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
@@ -55,6 +50,8 @@ import com.example.auth.GoogleAuthManager
 import com.example.auth.authStateFlow
 import com.example.auth.toAuthenticatedUser
 import com.example.automation.WebViewLifecycleManager
+import com.example.ui.components.DockNavItem
+import com.example.ui.components.FloatingDockNavigationBar
 import com.example.ui.screens.AdminScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ExtensionsScreen
@@ -63,6 +60,16 @@ import com.example.ui.screens.RunnerScreen
 import com.example.ui.screens.VaultScreen
 import com.example.ui.theme.AppIcons
 import com.example.ui.theme.AutoTaskTheme
+import com.example.ui.theme.CrimsonError
+import com.example.ui.theme.ElectricViolet
+import com.example.ui.theme.ElectricVioletSoft
+import com.example.ui.theme.EmeraldBright
+import com.example.ui.theme.EmeraldPrimary
+import com.example.ui.theme.MutedNebula
+import com.example.ui.theme.SoftWhite
+import com.example.ui.theme.SpaceDeepNavy
+import com.example.ui.theme.SpacePureBlack
+import com.example.ui.theme.SunsetOrange
 import com.example.viewmodel.MainViewModel
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
@@ -205,115 +212,48 @@ private fun AutoTaskShell(
         val useRail = maxWidth >= 720.dp
 
         Scaffold(
-            containerColor = MaterialTheme.colorScheme.background,
-            contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
+            containerColor = SpacePureBlack,
+            contentWindowInsets = if (useRail) {
+                WindowInsets.systemBars.union(WindowInsets.displayCutout)
+            } else {
+                WindowInsets.statusBars.union(WindowInsets.displayCutout)
+            },
             bottomBar = {
                 if (!useRail) {
-                    Column {
-                        HorizontalDivider(
-                            thickness = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    val dockItems = visibleTabs.map { tab ->
+                        val label = stringResource(tab.labelRes)
+                        val badgeText = when (tab) {
+                            AppTab.RUNNER -> if (runningTabCount > 0) "$runningTabCount" else null
+                            AppTab.EXTENSIONS -> if (activeExtensionCount > 0) "$activeExtensionCount" else null
+                            AppTab.VAULT -> if (savedAccounts.isNotEmpty()) "${savedAccounts.size}" else null
+                            AppTab.LICENSE -> if (licenseStatus.isValid) "OK" else "!"
+                            AppTab.ADMIN -> null
+                        }
+                        val badgeColor = when (tab) {
+                            AppTab.RUNNER -> EmeraldPrimary
+                            AppTab.EXTENSIONS -> ElectricViolet
+                            AppTab.VAULT -> SunsetOrange
+                            AppTab.LICENSE -> if (licenseStatus.isValid) EmeraldBright else CrimsonError
+                            AppTab.ADMIN -> ElectricViolet
+                        }
+                        DockNavItem(
+                            id = tab.name,
+                            label = label,
+                            icon = tab.icon,
+                            testTag = tab.testTag,
+                            badgeText = badgeText,
+                            badgeColor = badgeColor
                         )
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            visibleTabs.forEach { tab ->
-                                val selected = selectedTab == tab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = { selectedTab = tab },
-                                    icon = {
-                                        if (tab == AppTab.RUNNER && runningTabCount > 0) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(
-                                                        containerColor = MaterialTheme.colorScheme.primary,
-                                                        contentColor = MaterialTheme.colorScheme.onPrimary
-                                                    ) {
-                                                        Text("$runningTabCount")
-                                                    }
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = tab.icon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        } else if (tab == AppTab.EXTENSIONS && activeExtensionCount > 0) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(
-                                                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                                        contentColor = MaterialTheme.colorScheme.secondary
-                                                    ) {
-                                                        Text("$activeExtensionCount")
-                                                    }
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = tab.icon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        } else if (tab == AppTab.VAULT && savedAccounts.isNotEmpty()) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(
-                                                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                                                        contentColor = MaterialTheme.colorScheme.tertiary
-                                                    ) {
-                                                        Text("${savedAccounts.size}")
-                                                    }
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = tab.icon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        } else if (tab == AppTab.LICENSE) {
-                                            BadgedBox(
-                                                badge = {
-                                                    Badge(
-                                                        containerColor = if (licenseStatus.isValid) {
-                                                            MaterialTheme.colorScheme.primary
-                                                        } else {
-                                                            MaterialTheme.colorScheme.error
-                                                        }
-                                                    )
-                                                }
-                                            ) {
-                                                Icon(
-                                                    imageVector = tab.icon,
-                                                    contentDescription = stringResource(tab.labelRes)
-                                                )
-                                            }
-                                        } else {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = stringResource(tab.labelRes)
-                                            )
-                                        }
-                                    },
-                                    label = {
-                                        Text(
-                                            text = stringResource(tab.labelRes),
-                                            style = MaterialTheme.typography.labelSmall
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.primary,
-                                        selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag(tab.testTag)
-                                )
+                    }
+                    FloatingDockNavigationBar(
+                        items = dockItems,
+                        selectedId = selectedTab.name,
+                        onSelect = { selectedId ->
+                            AppTab.entries.firstOrNull { it.name == selectedId }?.let {
+                                selectedTab = it
                             }
                         }
-                    }
+                    )
                 }
             }
         ) { innerPadding ->
@@ -324,7 +264,7 @@ private fun AutoTaskShell(
             ) {
                 if (useRail) {
                     NavigationRail(
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = SpaceDeepNavy
                     ) {
                         visibleTabs.forEach { tab ->
                             NavigationRailItem(
@@ -338,11 +278,11 @@ private fun AutoTaskShell(
                                 },
                                 label = { Text(stringResource(tab.labelRes)) },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = MaterialTheme.colorScheme.primary,
-                                    selectedTextColor = MaterialTheme.colorScheme.onSurface,
-                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f),
-                                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                    selectedIconColor = SoftWhite,
+                                    selectedTextColor = SoftWhite,
+                                    indicatorColor = ElectricViolet.copy(alpha = 0.28f),
+                                    unselectedIconColor = MutedNebula,
+                                    unselectedTextColor = MutedNebula
                                 ),
                                 modifier = Modifier.testTag(tab.testTag)
                             )

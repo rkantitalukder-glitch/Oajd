@@ -1039,6 +1039,18 @@ class WebViewAutomationEngine(
 
         fun shouldBlockReturnToMetaAi(museOtpCompleted: Boolean): Boolean = museOtpCompleted
 
+        fun shouldAdvanceOutOfMuseOtpToAccountsCenter(
+            url: String,
+            otpSubmitted: Boolean,
+            otpCompleted: Boolean,
+            waitlistHandled: Boolean,
+            accountsCenter2FaUiVisible: Boolean = false
+        ): Boolean {
+            val lower = url.trim().lowercase()
+            if (!lower.contains("accountscenter.meta.com")) return false
+            return otpSubmitted || otpCompleted || waitlistHandled || accountsCenter2FaUiVisible
+        }
+
         fun isMetaAiDestinationUrl(url: String): Boolean {
             val lower = url.trim().lowercase()
             if (lower.isBlank()) return false
@@ -13112,6 +13124,42 @@ class WebViewAutomationEngine(
                 continue
             }
 
+            val accountsCenter2FaVisible = curMuseUrl.contains("accountscenter.meta.com") &&
+                waitForElement(
+                    listOf(
+                        "Set up extra protection for your Meta Account",
+                        "Get started",
+                        "Two-factor authentication",
+                        "Add additional method",
+                        "Text message (SMS) or WhatsApp",
+                        "Authentication app"
+                    ),
+                    35L
+                ) != null
+            if (shouldAdvanceOutOfMuseOtpToAccountsCenter(
+                    url = curMuseUrl,
+                    otpSubmitted = state.emailSubmitted && state.lastOtpEntered.isNotBlank(),
+                    otpCompleted = ctx.museOtpCompleted || hasCompletedMuseOtpInCycle,
+                    waitlistHandled = ctx.waitlistHandled || currentCycleWaitlistHandled,
+                    accountsCenter2FaUiVisible = accountsCenter2FaVisible
+                )
+            ) {
+                hasCompletedMuseOtpInCycle = true
+                if (ctx.museEmail.isNotBlank()) {
+                    ctx.savedSignupEmail = ctx.museEmail
+                    ctx.email = ctx.museEmail
+                }
+                ctx.museOtpCompleted = true
+                ctx.waitlistHandled = true
+                currentCycleWaitlistHandled = true
+                onStepChanged(AutomationStep.OPEN_2FA_URL)
+                onLog("Accounts Center already active ($curMuseUrl) — advancing directly to 2FA setup...", false)
+                if (!curMuseUrl.contains("two_factor") && !curMuseUrl.contains("contact_points")) {
+                    navigateWaitlistToAccountsCenter2FaSequence(onLog)
+                }
+                return
+            }
+
             if (!isSafeOtpTargetUrl(curMuseUrl, requireMuseHost = true) && curMuseUrl.startsWith("http")) {
                 if (!(state.emailSubmitted && state.lastOtpEntered.isNotBlank() && (curMuseUrl.contains("auth.meta.com") || curMuseUrl.contains("checkpoint")))) {
                     val targetStayUrl = if (state.emailSubmitted && state.lastOtpEntered.isNotBlank()) "https://muse.ai/access" else museUrl
@@ -13146,6 +13194,15 @@ class WebViewAutomationEngine(
                     ctx.email = ctx.museEmail
                 }
                 ctx.museOtpCompleted = true
+                if (settledUrl.contains("accountscenter.meta.com")) {
+                    ctx.waitlistHandled = true
+                    currentCycleWaitlistHandled = true
+                    onStepChanged(AutomationStep.OPEN_2FA_URL)
+                    if (!settledUrl.contains("two_factor") && !settledUrl.contains("contact_points")) {
+                        navigateWaitlistToAccountsCenter2FaSequence(onLog)
+                    }
+                    return
+                }
                 if (onWaitlistNow || isWaitlistVisible()) {
                     ctx.waitlistHandled = true
                     currentCycleWaitlistHandled = true
@@ -14652,6 +14709,122 @@ class WebViewAutomationEngine(
         return true
     }
 
+    /**
+     * Resilient button clicker for Meta Accounts Center / React modal sheets where Bloks overlay wrappers
+     * can trigger strict occlusion checks in SmartDomEngine. Tries SmartDomEngine first, then falls back
+     * to topmost dialog-scoped JS pointer/mouse/click dispatch + native coordinate tap.
+     */
+    private suspend fun clickAccountsCenterActionButtonResilient(targets: List<String>): JSONObject? {
+        val smartRes = runCatching { clickElement(targets, 480L) }.getOrNull()
+        if (smartRes != null && smartRes.optBoolean("ok")) {
+            return smartRes
+        }
+        val targetsJson = JSONArray(targets).toString()
+        val fallbackRes = evalJsJson(
+            """
+            (function() {
+              $JS_SCROLL_IF_NEEDED
+              var targetList = $targetsJson;
+              var norm = function(s) {
+                return String(s || '')
+                  .replace(/[\u2018\u2019]/g, "'")
+                  .replace(/\s+/g, ' ')
+                  .trim()
+                  .toLowerCase();
+              };
+              var isVis = function(el) {
+                if (!el || !el.isConnected) return false;
+                if (el.disabled || el.getAttribute('aria-disabled') === 'true') return false;
+                if (el.closest && el.closest('[aria-hidden="true"], [inert], [aria-disabled="true"]')) return false;
+                var cur = el;
+                while (cur && cur.nodeType === 1) {
+                  var st = window.getComputedStyle(cur);
+                  if (st.display === 'none' || st.visibility === 'hidden' || parseFloat(st.opacity || '1') <= 0.04) return false;
+                  cur = cur.parentElement;
+                }
+                var r = el.getBoundingClientRect();
+                return r && r.width >= 16 && r.height >= 16;
+              };
+              var dialogs = Array.from(document.querySelectorAll('[role="dialog"], [aria-modal="true"]')).filter(function(d) {
+                var r = d.getBoundingClientRect();
+                return r && r.width > 40 && r.height > 40;
+              });
+              var scopes = dialogs.length > 0 ? [dialogs[dialogs.length - 1], document] : [document];
+              var getLabel = function(el) {
+                return norm(el.innerText || el.textContent || el.value || el.getAttribute('aria-label') || '');
+              };
+              var best = null;
+              for (var si = 0; si < scopes.length && !best; si++) {
+                var cands = Array.from(scopes[si].querySelectorAll('button, [role="button"], a[href], input[type="submit"], [tabindex="0"]')).filter(isVis);
+                for (var ti = 0; ti < targetList.length && !best; ti++) {
+                  var needle = norm(targetList[ti]);
+                  if (!needle || needle.indexOf('[') >= 0) continue;
+                  var exact = cands.filter(function(el) { return getLabel(el) === needle; });
+                  if (exact.length > 0) {
+                    exact.sort(function(a, b) {
+                      var ra = a.getBoundingClientRect();
+                      var rb = b.getBoundingClientRect();
+                      return (ra.width * ra.height) - (rb.width * rb.height);
+                    });
+                    best = exact[0];
+                    break;
+                  }
+                  var partial = cands.filter(function(el) { return getLabel(el).indexOf(needle) >= 0; });
+                  if (partial.length > 0) {
+                    partial.sort(function(a, b) {
+                      var la = getLabel(a).length;
+                      var lb = getLabel(b).length;
+                      if (la !== lb) return la - lb;
+                      var ra = a.getBoundingClientRect();
+                      var rb = b.getBoundingClientRect();
+                      return (ra.width * ra.height) - (rb.width * rb.height);
+                    });
+                    best = partial[0];
+                    break;
+                  }
+                }
+              }
+              if (!best) return JSON.stringify({ ok: false });
+              var br = best.getBoundingClientRect();
+              var ih = (window.visualViewport && window.visualViewport.height > 0) ? window.visualViewport.height : (window.innerHeight || 800);
+              if (br.top < 8 || br.bottom > ih - 8) {
+                scrollIfOffscreen(best);
+                br = best.getBoundingClientRect();
+              }
+              var vv = window.visualViewport;
+              var ox = vv ? (vv.offsetLeft || 0) : 0;
+              var oy = vv ? (vv.offsetTop || 0) : 0;
+              var iw = (vv && vv.width > 0) ? vv.width : (window.innerWidth || 400);
+              var ih2 = (vv && vv.height > 0) ? vv.height : (window.innerHeight || 800);
+              var cx = br.left + br.width / 2;
+              var cy = br.top + br.height / 2;
+              var opts = { bubbles: true, cancelable: true, composed: true, view: window, clientX: cx, clientY: cy, button: 0 };
+              try { best.focus({ preventScroll: true }); } catch(e) {}
+              try {
+                if (typeof window.Touch !== 'undefined' && typeof window.TouchEvent !== 'undefined') {
+                  var tObj = new window.Touch({ identifier: 1, target: best, clientX: cx, clientY: cy, pageX: cx + window.scrollX, pageY: cy + window.scrollY });
+                  best.dispatchEvent(new window.TouchEvent('touchstart', { bubbles: true, cancelable: true, composed: true, touches: [tObj], targetTouches: [tObj], changedTouches: [tObj] }));
+                  best.dispatchEvent(new window.TouchEvent('touchend', { bubbles: true, cancelable: true, composed: true, touches: [], targetTouches: [], changedTouches: [tObj] }));
+                }
+              } catch(e) {}
+              try { best.dispatchEvent(new window.PointerEvent('pointerdown', Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, opts))); } catch(e) {}
+              try { best.dispatchEvent(new window.MouseEvent('mousedown', opts)); } catch(e) {}
+              try { best.dispatchEvent(new window.PointerEvent('pointerup', Object.assign({ pointerId: 1, pointerType: 'touch', isPrimary: true }, opts))); } catch(e) {}
+              try { best.dispatchEvent(new window.MouseEvent('mouseup', opts)); } catch(e) {}
+              try { best.click(); } catch(e) {}
+              return JSON.stringify({
+                ok: true,
+                cx: cx - ox,
+                cy: cy - oy,
+                iw: iw,
+                ih: ih2
+              });
+            })();
+            """.trimIndent()
+        )
+        return fallbackRes?.takeIf { it.optBoolean("ok") }
+    }
+
     private suspend fun runSms2FaStep(
         step: AutomationStep,
         ctx: CycleContext,
@@ -14759,16 +14932,20 @@ class WebViewAutomationEngine(
                     }
                     val startBtn = waitForElement(listOf("Get started", "Add additional method", "Additional methods", "Add a method", "Set up two-factor authentication"), 55L)
                     if (startBtn != null) {
-                        val startClick = runCatching { clickElement(listOf(startBtn, "Get started"), 280L) }.getOrNull()
-                        waitTick(75L, adaptive = false)
-                        if (waitForElement(smsMethodTargets + phoneTargets, 55L) == null && startClick != null) {
+                        val startTargets = listOf(startBtn, "Get started", "Add additional method", "Additional methods", "Add a method", "Set up two-factor authentication")
+                        val startClick = clickAccountsCenterActionButtonResilient(startTargets)
+                        waitTick(110L, adaptive = false)
+                        if (waitForElement(smsMethodTargets + phoneTargets, 70L) != null) {
+                            return
+                        }
+                        if (startClick != null) {
                             val cx = startClick.optDouble("cx", -1.0)
                             val cy = startClick.optDouble("cy", -1.0)
                             val iw = startClick.optDouble("iw", 0.0)
                             val ih = startClick.optDouble("ih", 0.0)
                             if (cx > 0 && cy > 0 && iw > 0 && ih > 0) {
                                 tapWebViewAtCssPoint(cx, cy, iw, ih)
-                                waitTick(75L, adaptive = false)
+                                waitTick(110L, adaptive = false)
                             }
                         }
                         continue
@@ -14776,7 +14953,7 @@ class WebViewAutomationEngine(
                     if (waitForElement(listOf("input[type=\"password\"]", "Enter your password", "Re-enter your password", "Confirm your password"), 50L) != null) {
                         if (fillPasswordFieldIfVisible()) {
                             onLog("Auto-filled password on 2FA Get started...", false)
-                            runCatching { clickElement(listOf("Continue", "Next", "Submit", "button[type=\"submit\"]"), 800L) }
+                            clickAccountsCenterActionButtonResilient(listOf("Continue", "Next", "Submit", "button[type=\"submit\"]"))
                             waitTick(100L)
                             continue
                         }
@@ -14797,7 +14974,7 @@ class WebViewAutomationEngine(
                     )
                     val card = if (accountCardTargets.isNotEmpty()) waitForElement(accountCardTargets, 60L) else null
                     if (card != null) {
-                        val cardClick = runCatching { clickElement(listOf(card), 800L) }.getOrNull()
+                        val cardClick = clickAccountsCenterActionButtonResilient(listOf(card))
                         waitTick(100L)
                         if (waitForElement(smsMethodTargets + phoneTargets + listOf("Get started"), 70L) == null && cardClick != null) {
                             val cx = cardClick.optDouble("cx", -1.0)
@@ -14813,7 +14990,7 @@ class WebViewAutomationEngine(
                     }
                     val navTargets = waitForElement(listOf("Two-factor authentication", "Password and security"), 55L)
                     if (navTargets != null) {
-                        runCatching { clickElement(listOf(navTargets), 750L) }
+                        clickAccountsCenterActionButtonResilient(listOf(navTargets))
                         waitTick(110L)
                         continue
                     }
@@ -14984,8 +15161,8 @@ class WebViewAutomationEngine(
                             }
                         }
                     }
-                    val nextBtn = runCatching { clickElement(listOf("Next", "Continue", "button[type=\"submit\"]"), 800L) }.getOrNull()
-                    waitTick(85L)
+                    val nextBtn = clickAccountsCenterActionButtonResilient(listOf("Next", "Continue", "button[type=\"submit\"]"))
+                    waitTick(95L)
                     if (waitForElement(phoneTargets, 60L) != null) return
                     if (nextBtn != null) {
                         val cx = nextBtn.optDouble("cx", -1.0)
@@ -15166,7 +15343,7 @@ class WebViewAutomationEngine(
                             }
                             continue
                         }
-                        val nextClick = runCatching { clickElement(submitList, 850L) }.getOrNull()
+                        val nextClick = clickAccountsCenterActionButtonResilient(submitList)
                         waitTick(180L)
                         if (waitForElement(smsSentTargets, 140L) != null) {
                             onLog("SMS/WhatsApp OTP prompt appeared — moving to Contact Info within 1s...", false)
@@ -15822,7 +15999,7 @@ class WebViewAutomationEngine(
                                 return
                             }
                         }
-                        val enterRes = runCatching { clickElement(enterCodeTargets, 1_100L) }.getOrNull()
+                        val enterRes = clickAccountsCenterActionButtonResilient(enterCodeTargets)
                         waitTick(260L)
                         if (isConnectDeviceScreen()) {
                             handleConnectDeviceIfPresent(onLog)
@@ -15938,7 +16115,7 @@ class WebViewAutomationEngine(
                         80L
                     )
                     if (addMethodBtn != null) {
-                        val addClick = runCatching { clickElement(listOf(addMethodBtn), 950L) }.getOrNull()
+                        val addClick = clickAccountsCenterActionButtonResilient(listOf(addMethodBtn))
                         waitTick(300L)
                         if (addClick != null && waitForElement(listOf("Authentication app"), 140L) == null) {
                             val cx = addClick.optDouble("cx", -1.0)
@@ -16056,7 +16233,7 @@ class WebViewAutomationEngine(
                                     waitForElement(listOf("Your two-factor authentication has been set up"), 60L) == null
                                 }
                             }
-                            val finishClick = runCatching { clickElement(finishList, 950L) }.getOrNull()
+                            val finishClick = clickAccountsCenterActionButtonResilient(finishList)
                             waitTick(180L, adaptive = false)
                             if (finishClick != null && waitForElement(listOf("Your two-factor authentication has been set up", "Done"), 70L) != null) {
                                 val fresh = measureElementCenter(listOf("Done", "Finish"))?.takeIf { it.optBoolean("ok") } ?: finishClick
@@ -16218,7 +16395,7 @@ class WebViewAutomationEngine(
                         lastSubmittedTotp = totp
                         submittedOnce = true
                         onLog("Entered 2FA TOTP code: $totp", false)
-                        val verifyClick = runCatching { clickElement(submitBtnTargets, 1_100L) }.getOrNull()
+                        val verifyClick = clickAccountsCenterActionButtonResilient(submitBtnTargets)
                         lastSubmitAtMs = System.currentTimeMillis()
 
                         // Wait calmly for Meta GraphQL response without spamming Next clicks

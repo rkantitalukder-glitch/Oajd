@@ -1623,5 +1623,36 @@ class AutomationReliabilityRobolectricTest {
             )
         )
     }
+
+    @Test
+    fun `muse otp loop advances immediately to 2FA when already on accountscenter meta com`() {
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldAdvanceOutOfMuseOtpToAccountsCenter(
+                url = "https://accountscenter.meta.com/password_and_security/two_factor",
+                otpSubmitted = true,
+                otpCompleted = false,
+                waitlistHandled = false,
+                accountsCenter2FaUiVisible = false
+            )
+        )
+        assertTrue(
+            com.example.automation.WebViewAutomationEngine.shouldAdvanceOutOfMuseOtpToAccountsCenter(
+                url = "https://accountscenter.meta.com/password_and_security/two_factor",
+                otpSubmitted = false,
+                otpCompleted = false,
+                waitlistHandled = false,
+                accountsCenter2FaUiVisible = true
+            )
+        )
+        assertFalse(
+            com.example.automation.WebViewAutomationEngine.shouldAdvanceOutOfMuseOtpToAccountsCenter(
+                url = "https://www.meta.ai/",
+                otpSubmitted = true,
+                otpCompleted = true,
+                waitlistHandled = true,
+                accountsCenter2FaUiVisible = true
+            )
+        )
+    }
 }
 

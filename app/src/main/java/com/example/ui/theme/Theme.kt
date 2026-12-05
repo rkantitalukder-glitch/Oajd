@@ -10,24 +10,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val AutoTaskDarkColorScheme = darkColorScheme(
-    primary = EmeraldPrimary,
-    onPrimary = EmeraldOnPrimary,
-    primaryContainer = EmeraldContainer,
-    onPrimaryContainer = EmeraldOnContainer,
-    secondary = AmberSecondary,
+    primary = ElectricVioletSoft,
+    onPrimary = SoftWhite,
+    primaryContainer = VioletContainer,
+    onPrimaryContainer = VioletBright,
+    secondary = SunsetOrange,
     onSecondary = AmberOnSecondary,
     secondaryContainer = AmberContainer,
     onSecondaryContainer = AmberOnContainer,
     tertiary = CyanTertiary,
     tertiaryContainer = CyanContainer,
-    background = MidnightBg,
-    onBackground = TextPrimary,
-    surface = MidnightSurface,
-    onSurface = TextPrimary,
+    background = SpacePureBlack,
+    onBackground = SoftWhite,
+    surface = SpaceDeepNavy,
+    onSurface = SoftWhite,
     surfaceVariant = MidnightSurfaceVariant,
-    onSurfaceVariant = TextSecondary,
-    surfaceContainerLowest = MidnightDeep,
-    surfaceContainerLow = MidnightBg,
+    onSurfaceVariant = MutedNebula,
+    surfaceContainerLowest = SpacePureBlack,
+    surfaceContainerLow = SpaceDeepNavy,
     surfaceContainer = MidnightSurface,
     surfaceContainerHigh = MidnightSurfaceElevated,
     surfaceContainerHighest = MidnightSurfaceVariant,
@@ -58,9 +58,9 @@ private val AutoTaskLightColorScheme = lightColorScheme(
 )
 
 private val AutoTaskShapes = Shapes(
-    small = RoundedCornerShape(8.dp),
-    medium = RoundedCornerShape(14.dp),
-    large = RoundedCornerShape(20.dp)
+    small = RoundedCornerShape(16.dp),
+    medium = RoundedCornerShape(24.dp),
+    large = RoundedCornerShape(28.dp)
 )
 
 @Composable

@@ -95,7 +95,7 @@ fun TopTelegramChannelBar(
     val joinUrl = config.normalizedJoinUrl()
     if (joinUrl.isBlank()) return
 
-    val barShape = RoundedCornerShape(14.dp)
+    val barShape = RoundedCornerShape(24.dp)
     Surface(
         color = Color.Transparent,
         shape = barShape,
@@ -105,9 +105,9 @@ fun TopTelegramChannelBar(
             .background(
                 Brush.horizontalGradient(
                     listOf(
-                        TelegramDeep.copy(alpha = 0.24f),
-                        MidnightSurfaceElevated,
-                        MidnightSurface
+                        TelegramDeep.copy(alpha = 0.28f),
+                        MidnightSurfaceElevated.copy(alpha = 0.92f),
+                        MidnightSurface.copy(alpha = 0.94f)
                     )
                 )
             )
@@ -116,7 +116,7 @@ fun TopTelegramChannelBar(
                 brush = Brush.horizontalGradient(
                     listOf(
                         TelegramSky.copy(alpha = 0.65f),
-                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                        com.example.ui.theme.ElectricViolet.copy(alpha = 0.45f)
                     )
                 ),
                 shape = barShape

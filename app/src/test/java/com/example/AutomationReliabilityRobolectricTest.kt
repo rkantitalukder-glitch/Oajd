@@ -1022,7 +1022,7 @@ class AutomationReliabilityRobolectricTest {
     }
 
     @Test
-    fun `waitlist 1s hop URLs, ojantha connect device name, and contact points state match specification`() {
+    fun `waitlist 1s hop URLs, RS OJANTHA connect device name, and contact points state match specification`() {
         assertEquals(
             "https://accountscenter.meta.com/",
             com.example.automation.WebViewAutomationEngine.ACCOUNTS_CENTER_HOME_URL
@@ -1040,7 +1040,7 @@ class AutomationReliabilityRobolectricTest {
             com.example.automation.WebViewAutomationEngine.ACCOUNTS_CENTER_CONTACT_POINTS_URL
         )
         assertEquals(
-            "ojantha",
+            "RS OJANTHA",
             com.example.automation.WebViewAutomationEngine.CONNECT_DEVICE_NAME
         )
         assertEquals(
@@ -1369,6 +1369,24 @@ class AutomationReliabilityRobolectricTest {
                 url = "https://accountscenter.meta.com/password_and_security/two_factor",
                 step = com.example.model.AutomationStep.OPEN_2FA_URL,
                 waitlistHandled = true
+            )
+        )
+        assertFalse(
+            "Accounts Center OIDC redirect must be allowed after transitioning to OPEN_2FA_URL",
+            com.example.automation.WebViewAutomationEngine.shouldBlockPostWaitlistAuthNavigation(
+                url = "https://auth.meta.com/oidc/?next=https%3A%2F%2Faccountscenter.meta.com%2Fpassword_and_security%2Ftwo_factor",
+                step = com.example.model.AutomationStep.OPEN_2FA_URL,
+                waitlistHandled = true
+            )
+        )
+        assertFalse(
+            "Accounts Center waterfall redirect must NOT be aborted during OPEN_2FA_URL",
+            com.example.automation.WebViewAutomationEngine.shouldBlockAuthWaterfallNavigation(
+                url = "https://auth.meta.com/?waterfall_id=abc123&next=https%3A%2F%2Faccountscenter.meta.com%2Fpassword_and_security%2Ftwo_factor",
+                step = com.example.model.AutomationStep.OPEN_2FA_URL,
+                museOtpCompleted = true,
+                waitlistHandled = true,
+                inMuseOrLater = true
             )
         )
     }
